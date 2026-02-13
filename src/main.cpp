@@ -91,6 +91,12 @@ sht3x_sensors_values_t sensors_values = {
     .humidity = 0x00
 };
 
+// constants
+#define INT 15
+#define ADC_INT 16
+
+bool intAlreadyConfigured = false;
+
 //################ Foreward Declarations ##########################################
 boolean UpdateLocalTime();
 bool obtainWeatherData(WiFiClient &client, const String &RequestType);
@@ -152,17 +158,37 @@ bool setupI2C();
 void startInternalMeasurement();
 void getInternalData();
 void drawLocationIcon(int x, int y);
+
+
+// void IRAM_ATTR buttonISR()
+// {
+    
+// }
+
 String formatNumber(int number);
 
 void BeginSleep()
 {
+    Serial.println("Powering off epd...");
     epd_poweroff_all();
+
+    Serial.println("Updating local time...");
     UpdateLocalTime();
+
+    Serial.println("Calculating sleep period...");
     SleepTimer = (SleepDuration * 60 - ((CurrentMin % SleepDuration) * 60 + CurrentSec)) + Delta; //Some ESP32 have a RTC that is too fast to maintain accurate time, so add an offset
+
     esp_sleep_enable_timer_wakeup(SleepTimer * 1000000LL);                                        // in Secs, 1000000LL converts to Secs as unit = 1uSec
     Serial.println("Awake for : " + String((millis() - StartTime) / 1000.0, 3) + "-secs");
     Serial.println("Entering " + String(SleepTimer) + " (secs) of sleep time");
     Serial.println("Starting deep-sleep period...");
+
+    // activate pin 15 as interrupt
+
+
+    //------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
     esp_deep_sleep_start(); // Sleep for e.g. 30 minutes
 }
 
@@ -210,6 +236,11 @@ void StopWiFi()
 
 void InitialiseSystem()
 {
+    analogReadResolution(12);
+    analogSetAttenuation(ADC_11db);
+    int rawValue = analogRead(ADC_INT);
+    float voltage = (3.3 / 4095.0) * rawValue;
+
     // Get time in miliseconds since boot
     StartTime = millis();
     
@@ -217,11 +248,35 @@ void InitialiseSystem()
     Serial.println("-------------------------------------------------------------");
     //while (!Serial) ;
     Serial.println(String(__FILE__) + "\nStarting...");
+
+    // interruput stuff
+    //if (!intAlreadyConfigured)
+    //{
+    pinMode(INT, INPUT_PULLUP);
+    esp_sleep_enable_ext0_wakeup(GPIO_NUM_15, 0);
+    // analogReadResolution(12);
+    // analogSetAttenuation(ADC_11db);
+
+    Serial.println("Reading Internal ADC from channel 2 ------------------");
+
+    // int rawValue = analogRead(ADC_INT);
+    // float voltage = (3.3 / 4095.0) * rawValue;
+
+    Serial.println(voltage);
+    Serial.println(rawValue);
+
+
+        //intAlreadyConfigured = true;
+    //}
+
+
     epd_init();
     framebuffer = (uint8_t *)ps_calloc(sizeof(uint8_t), EPD_WIDTH * EPD_HEIGHT / 2);
     if (!framebuffer)
         Serial.println("Memory alloc failed!");
     memset(framebuffer, 0xFF, EPD_WIDTH * EPD_HEIGHT / 2);
+
+
 
 }
 
@@ -233,8 +288,14 @@ void loop()
 
 #if T5_47_PLUS_V2
 #define USR_BUTTON 21
-#define SCL 15
-#define SDA 16
+
+// #define SCL 15
+// #define SDA 16
+
+#define SCL 48
+#define SDA 45
+
+
 #elif CONFIG_IDF_TARGET_ESP32
 #define USR_BUTTON 35
 #elif CONFIG_IDF_TARGET_ESP32S3
@@ -291,6 +352,20 @@ void setup()
         // WakeupHour = strtok(json1["schedule_power"]["on_time"].as<const char *>());
         // SleepHour  = json1["schedule_power"]["off_time"].as<String>();
 
+        // Serial.println("Reading Internal ADC from channel 2 ------------------");
+
+        // int rawValue = analogRead(ADC_INT);
+        // float voltage = (3.3 / 4095.0) * rawValue;
+
+        // Serial.println(voltage);
+        // Serial.println(rawValue);
+
+
+        // Serial.println("Measured analog value: " + rawValue);
+
+
+
+
         if (StartWiFi() == WL_CONNECTED && SetupTime() == true)
         {
             // bool WakeUp = false;
@@ -325,6 +400,7 @@ void setup()
                 }
             // }
         }
+        Serial.println("Beginning to sleep...");
         BeginSleep();
     }
 }
@@ -362,8 +438,16 @@ bool setupI2C()
 void startInternalMeasurement()
 {
     Serial.println("Starting internal measurement");
-    sht3x_start_periodic_measurement();
-
+    int result = sht3x_start_periodic_measurement();
+    
+    if (result == ESP_OK)
+    {
+        Serial.println("Measurement started successfuly");
+    }
+    else
+    {
+        Serial.println("Received error code: " + result);
+    }
 }
 
 void getInternalData()
@@ -410,49 +494,49 @@ bool DecodeWeather(WiFiClient &json, String Type)
     }
     // convert it to a JsonObject
     JsonObject root = doc.as<JsonObject>();
-    Serial.println(" Decoding " + Type + " data");
+    // Serial.println(" Decoding " + Type + " data");
     if (Type == "weather")
     {
         // All Serial.println statements are for diagnostic purposes and some are not required, remove if not needed with //
         //WxConditions[0].lon         = root["coord"]["lon"].as<float>();              Serial.println(" Lon: " + String(WxConditions[0].lon));
         //WxConditions[0].lat         = root["coord"]["lat"].as<float>();              Serial.println(" Lat: " + String(WxConditions[0].lat));
         WxConditions[0].Main0 = root["weather"][0]["main"].as<const char *>();
-        Serial.println("Main: " + String(WxConditions[0].Main0));
+        // Serial.println("Main: " + String(WxConditions[0].Main0));
         WxConditions[0].Forecast0 = root["weather"][0]["description"].as<const char *>();
-        Serial.println("For0: " + String(WxConditions[0].Forecast0));
+        // Serial.println("For0: " + String(WxConditions[0].Forecast0));
         //WxConditions[0].Forecast1   = root["weather"][1]["description"].as<char*>(); Serial.println("For1: " + String(WxConditions[0].Forecast1));
         //WxConditions[0].Forecast2   = root["weather"][2]["description"].as<char*>(); Serial.println("For2: " + String(WxConditions[0].Forecast2));
         WxConditions[0].Icon = root["weather"][0]["icon"].as<const char *>();
-        Serial.println("Icon: " + String(WxConditions[0].Icon));
+        // Serial.println("Icon: " + String(WxConditions[0].Icon));
         WxConditions[0].TemperatureOutdoor = root["main"]["temp"].as<float>();
-        Serial.println("Temp: " + String(WxConditions[0].TemperatureOutdoor));
+        // Serial.println("Temp: " + String(WxConditions[0].TemperatureOutdoor));
         WxConditions[0].Pressure = root["main"]["pressure"].as<float>();
-        Serial.println("Pres: " + String(WxConditions[0].Pressure));
+        // Serial.println("Pres: " + String(WxConditions[0].Pressure));
         WxConditions[0].HumidityOutdoor = root["main"]["humidity"].as<float>();
-        Serial.println("Humi: " + String(WxConditions[0].HumidityOutdoor));
+        // Serial.println("Humi: " + String(WxConditions[0].HumidityOutdoor));
         WxConditions[0].Low = root["main"]["temp_min"].as<float>();
-        Serial.println("TLow: " + String(WxConditions[0].Low));
+        // Serial.println("TLow: " + String(WxConditions[0].Low));
         WxConditions[0].High = root["main"]["temp_max"].as<float>();
-        Serial.println("THig: " + String(WxConditions[0].High));
+        // Serial.println("THig: " + String(WxConditions[0].High));
         WxConditions[0].Windspeed = root["wind"]["speed"].as<float>();
-        Serial.println("WSpd: " + String(WxConditions[0].Windspeed));
+        // Serial.println("WSpd: " + String(WxConditions[0].Windspeed));
         WxConditions[0].Winddir = root["wind"]["deg"].as<float>();
-        Serial.println("WDir: " + String(WxConditions[0].Winddir));
+        // Serial.println("WDir: " + String(WxConditions[0].Winddir));
         WxConditions[0].Cloudcover = root["clouds"]["all"].as<int>();
-        Serial.println("CCov: " + String(WxConditions[0].Cloudcover)); // in % of cloud cover
+        // Serial.println("CCov: " + String(WxConditions[0].Cloudcover)); // in % of cloud cover
         WxConditions[0].Visibility = root["visibility"].as<int>();
-        Serial.println("Visi: " + String(WxConditions[0].Visibility)); // in metres
+        // Serial.println("Visi: " + String(WxConditions[0].Visibility)); // in metres
         WxConditions[0].Rainfall = root["rain"]["1h"].as<float>();
-        Serial.println("Rain: " + String(WxConditions[0].Rainfall));
+        // Serial.println("Rain: " + String(WxConditions[0].Rainfall));
         WxConditions[0].Snowfall = root["snow"]["1h"].as<float>();
-        Serial.println("Snow: " + String(WxConditions[0].Snowfall));
+        // Serial.println("Snow: " + String(WxConditions[0].Snowfall));
         //WxConditions[0].Country     = root["sys"]["country"].as<char*>();            Serial.println("Ctry: " + String(WxConditions[0].Country));
         WxConditions[0].Sunrise = root["sys"]["sunrise"].as<int>();
-        Serial.println("SRis: " + String(WxConditions[0].Sunrise));
+        // Serial.println("SRis: " + String(WxConditions[0].Sunrise));
         WxConditions[0].Sunset = root["sys"]["sunset"].as<int>();
-        Serial.println("SSet: " + String(WxConditions[0].Sunset));
+        // Serial.println("SSet: " + String(WxConditions[0].Sunset));
         WxConditions[0].Timezone = root["timezone"].as<int>();
-        Serial.println("TZon: " + String(WxConditions[0].Timezone));
+        // Serial.println("TZon: " + String(WxConditions[0].Timezone));
     }
     if (Type == "forecast")
     {
@@ -461,33 +545,33 @@ bool DecodeWeather(WiFiClient &json, String Type)
         JsonArray list = root["list"];
         for (byte r = 0; r < max_readings; r++)
         {
-            Serial.println("\nPeriod-" + String(r) + "--------------");
+            // Serial.println("\nPeriod-" + String(r) + "--------------");
             WxForecast[r].Dt = list[r]["dt"].as<int>();
             WxForecast[r].TemperatureOutdoor = list[r]["main"]["temp"].as<float>();
-            Serial.println("Temp: " + String(WxForecast[r].TemperatureOutdoor));
+            // Serial.println("Temp: " + String(WxForecast[r].TemperatureOutdoor));
             WxForecast[r].Low = list[r]["main"]["temp_min"].as<float>();
-            Serial.println("TLow: " + String(WxForecast[r].Low));
+            // Serial.println("TLow: " + String(WxForecast[r].Low));
             WxForecast[r].High = list[r]["main"]["temp_max"].as<float>();
-            Serial.println("THig: " + String(WxForecast[r].High));
+            // Serial.println("THig: " + String(WxForecast[r].High));
             WxForecast[r].Pressure = list[r]["main"]["pressure"].as<float>();
-            Serial.println("Pres: " + String(WxForecast[r].Pressure));
+            // Serial.println("Pres: " + String(WxForecast[r].Pressure));
             WxForecast[r].HumidityOutdoor = list[r]["main"]["humidity"].as<float>();
-            Serial.println("Humi: " + String(WxForecast[r].HumidityOutdoor));
+            // Serial.println("Humi: " + String(WxForecast[r].HumidityOutdoor));
             //WxForecast[r].Forecast0         = list[r]["weather"][0]["main"].as<char*>();        Serial.println("For0: " + String(WxForecast[r].Forecast0));
             //WxForecast[r].Forecast1         = list[r]["weather"][1]["main"].as<char*>();        Serial.println("For1: " + String(WxForecast[r].Forecast1));
             //WxForecast[r].Forecast2         = list[r]["weather"][2]["main"].as<char*>();        Serial.println("For2: " + String(WxForecast[r].Forecast2));
             WxForecast[r].Icon = list[r]["weather"][0]["icon"].as<const char *>();
-            Serial.println("Icon: " + String(WxForecast[r].Icon));
+            // Serial.println("Icon: " + String(WxForecast[r].Icon));
             //WxForecast[r].Description       = list[r]["weather"][0]["description"].as<char*>(); Serial.println("Desc: " + String(WxForecast[r].Description));
             //WxForecast[r].Cloudcover        = list[r]["clouds"]["all"].as<int>();               Serial.println("CCov: " + String(WxForecast[r].Cloudcover)); // in % of cloud cover
             //WxForecast[r].Windspeed         = list[r]["wind"]["speed"].as<float>();             Serial.println("WSpd: " + String(WxForecast[r].Windspeed));
             //WxForecast[r].Winddir           = list[r]["wind"]["deg"].as<float>();               Serial.println("WDir: " + String(WxForecast[r].Winddir));
             WxForecast[r].Rainfall = list[r]["rain"]["3h"].as<float>();
-            Serial.println("Rain: " + String(WxForecast[r].Rainfall));
+            // Serial.println("Rain: " + String(WxForecast[r].Rainfall));
             WxForecast[r].Snowfall = list[r]["snow"]["3h"].as<float>();
-            Serial.println("Snow: " + String(WxForecast[r].Snowfall));
+            // Serial.println("Snow: " + String(WxForecast[r].Snowfall));
             WxForecast[r].Period = list[r]["dt_txt"].as<const char *>();
-            Serial.println("Peri: " + String(WxForecast[r].Period));
+            // Serial.println("Peri: " + String(WxForecast[r].Period));
         }
         //------------------------------------------
         float pressure_trend = WxForecast[0].Pressure - WxForecast[2].Pressure; // Measure pressure slope between ~now and later
@@ -530,7 +614,9 @@ bool obtainWeatherData(WiFiClient &client, const String &RequestType)
     HTTPClient http;
 
     String uri = "http://api.openweathermap.org/data/2.5/" + RequestType + "?q=" + City + "," + Country + "&APPID=" + apikey + "&mode=json&units=" + units + "&lang=" + Language;
-
+    
+    // Serial.print(uri);
+    
     //String uri = "http://api.openweathermap.org/data/2.5/weather?q=Wil,CH&APPID=" + apikey + "&units=metric" + "&lang=" + Language;
 
     if (RequestType != "weather")
@@ -1017,7 +1103,7 @@ void DisplayForecastSection(int x, int y)
 
 void DisplayConditionsSection(int x, int y, String IconName, bool IconSize)
 {
-    Serial.println("Icon name: " + IconName);
+    // Serial.println("Icon name: " + IconName);
     if (IconName == "01d" || IconName == "01n")
         Sunny(x, y, IconSize, IconName);
     else if (IconName == "02d" || IconName == "02n")
@@ -1137,6 +1223,8 @@ boolean UpdateLocalTime()
         Serial.println("Failed to obtain time");
         return false;
     }
+
+    Serial.println("Obtained time successfuly...");
     CurrentHour = timeinfo.tm_hour;
     CurrentMin = timeinfo.tm_min;
     CurrentSec = timeinfo.tm_sec;
