@@ -129,7 +129,7 @@ void App::run_updateDisplay(WakeUpReason_t pressedButton)
     }
 
     #ifdef TEST_MODE
-        itsWifiHandler->requestWeatherData(false);
+        itsWifiHandler->requestWeatherData(true);
 
         WeatherData data{};
 

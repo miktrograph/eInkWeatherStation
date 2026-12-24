@@ -3,6 +3,8 @@
 
 #include "globalDefs.h"
 
+constexpr size_t OWM_FORECAST_COUNT = 40;
+
 /*******************************************************************************
 * Data Structs
 *******************************************************************************/
@@ -91,7 +93,23 @@ struct OwmWeatherData
 
 struct OwmForecastData
 {
-
+    String main;
+    String description;
+    String icon;
+    float temperatureOutdoor = 0;
+    float tempOutdoorFeelsLike = 0;
+    float tempOutdoorMin = 0;
+    float tempOutdoorMax = 0;
+    float pressureOutdoor = 0;
+    float humidityOutdoor = 0;
+    int visibility = 0;
+    float windSpeed = 0;
+    float windDir = 0;
+    float windGust = 0;
+    int cloudCover = 0;
+    float rainFall = 0;
+    float snowFall = 0;
+    float precipitationProbability = 0;
 };
 
 class DataHandler
@@ -134,6 +152,9 @@ public:
     static bool storeWeatherData(const WeatherData& data);
 
     void setOwmWeatherdata(const OwmWeatherData& data);
+    void setOwmForecastData(const OwmForecastData* data, size_t count);
+    const OwmForecastData& getOwmForecastData(size_t index) const;
+    size_t getOwmForecastCount() const;
     
 private:
     
@@ -149,6 +170,8 @@ private:
     void loadWifiCredentials();
 
     // weather data functions
+    OwmForecastData owmForecastData[OWM_FORECAST_COUNT];
+    size_t owmForecastCount = 0;
     
     // private variables
     PermanentStatistics permStats;

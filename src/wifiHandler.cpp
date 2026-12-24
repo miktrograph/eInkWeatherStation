@@ -132,7 +132,7 @@ bool WiFiHandler::requestWeatherData(bool requestIsForecast)
 
 bool WiFiHandler::decodeWeather(WiFiClient &json)
 {
-    Serial.print(F("\nCreating object...and "));
+    Serial.println("Decoding Weather data");
 
     // allocate the JsonDocument
     JsonDocument doc;
@@ -231,7 +231,154 @@ bool WiFiHandler::decodeWeather(WiFiClient &json)
 
 bool WiFiHandler::decodeForecast(WiFiClient &json)
 {
-    return false;
+    Serial.println("Decoding Forecast data");
+
+    JsonDocument filter;
+
+    filter["list"][0]["dt"] = true;
+
+    filter["list"][0]["weather"][0]["main"] = true;
+    filter["list"][0]["weather"][0]["description"] = true;
+    filter["list"][0]["weather"][0]["icon"] = true;
+
+    filter["list"][0]["main"]["temp"] = true;
+    filter["list"][0]["main"]["feels_like"] = true;
+    filter["list"][0]["main"]["temp_min"] = true;
+    filter["list"][0]["main"]["temp_max"] = true;
+    filter["list"][0]["main"]["pressure"] = true;
+    filter["list"][0]["main"]["humidity"] = true;
+
+    filter["list"][0]["visibility"] = true;
+
+    filter["list"][0]["wind"]["speed"] = true;
+    filter["list"][0]["wind"]["deg"] = true;
+    filter["list"][0]["wind"]["gust"] = true;
+
+    filter["list"][0]["clouds"]["all"] = true;
+
+    filter["list"][0]["rain"]["3h"] = true;
+    filter["list"][0]["snow"]["3h"] = true;
+    filter["list"][0]["pop"] = true;
+
+    // allocate the JsonDocument
+    JsonDocument doc;
+
+    DeserializationError error = deserializeJson(doc, json, DeserializationOption::Filter(filter));
+
+    if (error)
+    {
+        Serial.print(F("deserializeJson() failed: "));
+        Serial.println(error.c_str());
+        return false;
+    }
+
+    JsonArrayConst list = doc["list"].as<JsonArrayConst>();
+
+    if (list.isNull() || list.size() == 0)
+    {
+        Serial.println("Invalid forecast data");
+        return false;
+    }
+
+    static OwmForecastData data[OWM_FORECAST_COUNT]{};
+
+    size_t count = 0;
+
+    for (JsonObjectConst item : list)
+    {
+        if (count >= OWM_FORECAST_COUNT)
+            break;
+
+        if (!item["dt"].is<int64_t>() ||
+            !item["main"]["temp"].is<float>())
+        {
+            Serial.println("Invalid forecast entry");
+            return false;
+        }
+
+        OwmForecastData& forecast = data[count];
+
+        // Weather conditions
+        forecast.main        = item["weather"][0]["main"] | "";
+        forecast.description = item["weather"][0]["description"] | "";
+        forecast.icon        = item["weather"][0]["icon"] | "";
+
+        // Temperature
+        forecast.temperatureOutdoor = item["main"]["temp"].as<float>();
+        forecast.tempOutdoorFeelsLike = item["main"]["feels_like"].as<float>();
+        forecast.tempOutdoorMin = item["main"]["temp_min"].as<float>();
+        forecast.tempOutdoorMax = item["main"]["temp_max"].as<float>();
+
+        // Pressure and humidity
+        forecast.pressureOutdoor = item["main"]["pressure"].as<float>();
+        forecast.humidityOutdoor = item["main"]["humidity"].as<float>();
+
+        // Visibility
+        forecast.visibility = item["visibility"].as<int>();
+
+        // Wind
+        forecast.windSpeed = item["wind"]["speed"].as<float>();
+        forecast.windDir   = item["wind"]["deg"].as<float>();
+        forecast.windGust  = item["wind"]["gust"] | 0.0f;
+
+        // Clouds
+        forecast.cloudCover = item["clouds"]["all"].as<int>();
+
+        // Precipitation
+        forecast.rainFall = item["rain"]["3h"] | 0.0f;
+        forecast.snowFall = item["snow"]["3h"] | 0.0f;
+
+        forecast.precipitationProbability =
+            (item["pop"] | 0.0f) * 100.0f;
+
+        count++;
+    }
+
+    if (count == 0)
+        return false;
+
+    // Update central data storage
+    itsDataHandler->setOwmForecastData(data, count);
+
+    Serial.println("Forecast data successfully updated");
+    Serial.println("Forecast entries: " + String(count));
+
+    // TESTING BEGIN -------------------------------
+    // Print weather data for debugging
+    for (size_t i = 0; i < count; i++)
+    {
+        const OwmForecastData& forecast = data[i];
+
+        Serial.println();
+        Serial.println("----- Forecast " + String(i) + " -----");
+
+        Serial.println("Main: " + forecast.main);
+        Serial.println("Description: " + forecast.description);
+        Serial.println("Icon: " + forecast.icon);
+
+        Serial.println("Temperature: " + String(forecast.temperatureOutdoor));
+        Serial.println("Feels like: " + String(forecast.tempOutdoorFeelsLike));
+        Serial.println("Temperature min: " + String(forecast.tempOutdoorMin));
+        Serial.println("Temperature max: " + String(forecast.tempOutdoorMax));
+
+        Serial.println("Pressure: " + String(forecast.pressureOutdoor));
+        Serial.println("Humidity: " + String(forecast.humidityOutdoor));
+        Serial.println("Visibility: " + String(forecast.visibility));
+
+        Serial.println("Wind speed: " + String(forecast.windSpeed));
+        Serial.println("Wind direction: " + String(forecast.windDir));
+        Serial.println("Wind gust: " + String(forecast.windGust));
+
+        Serial.println("Cloud cover: " + String(forecast.cloudCover));
+        Serial.println("Rainfall: " + String(forecast.rainFall));
+        Serial.println("Snowfall: " + String(forecast.snowFall));
+
+        Serial.println("Precipitation probability: " +
+                    String(forecast.precipitationProbability) + " %");
+    }
+    // TESTING END -------------------------------
+
+    return true;
 }
 
 

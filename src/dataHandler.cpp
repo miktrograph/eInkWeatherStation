@@ -181,6 +181,39 @@ void DataHandler::setOwmWeatherdata(const OwmWeatherData& data)
     owmWeatherData = data;
 }
 
+void DataHandler::setOwmForecastData(
+    const OwmForecastData* data, size_t count)
+{
+    if (data == nullptr)
+        return;
+
+    if (count > OWM_FORECAST_COUNT)
+        count = OWM_FORECAST_COUNT;
+
+    for (size_t i = 0; i < count; i++)
+    {
+        owmForecastData[i] = data[i];
+    }
+
+    owmForecastCount = count;
+}
+
+const OwmForecastData& DataHandler::getOwmForecastData(
+    size_t index) const
+{
+    static const OwmForecastData empty{};
+
+    if (index >= owmForecastCount)
+        return empty;
+
+    return owmForecastData[index];
+}
+
+size_t DataHandler::getOwmForecastCount() const
+{
+    return owmForecastCount;
+}
+
 /*******************************************************************************
 * statistics data - private functions
 *******************************************************************************/
